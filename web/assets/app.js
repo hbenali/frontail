@@ -1,4 +1,4 @@
-/* global Tinycon:false, ansi_up:false, FrontailFormats:false, FrontailUtil:false, FrontailSettings:false, FrontailFilters:false, FrontailHighlight:false */
+/* global Tinycon:false, ansi_up:false, FrontailFormats:false, FrontailUtil:false, FrontailSettings:false, FrontailFilters:false, FrontailHighlight:false, FrontailMultiline:false, FrontailTime:false */
 
 window.App = (function app(window, document) {
   'use strict';
@@ -70,6 +70,19 @@ window.App = (function app(window, document) {
   var _invertFilter    = false;
   var _levelFilters    = { error: true, warn: true, info: true, debug: true };
   var _savedFilters    = [];
+  // ── Multi-line entries and time range ───────────────────────────
+  // Stack traces fold under the line that started them (multiline.js). The
+  // head and its continuation rows form a group that is shown or hidden as
+  // one: filters judge source/level/time on the head and the text on all lines.
+  var _foldMultiline   = true;
+  var _timeFrom        = null;   // epoch ms, null = open
+  var _timeTo          = null;
+  var _timeRelativeMin = 0;      // preset in minutes (0 = custom or none)
+  var GROUP_LIMIT      = 5000;   // groups remembered; older ones stay plain rows
+  var _groups          = {};
+  var _groupSeq        = 0;
+  var _lastEntry       = {};     // source -> latest head line { raw, ts, gid, hasCont, el }
+  var _lastTs          = {};     // source -> last timestamp seen, inherited by undated lines
   var _fabNewLines     = 0;
   var _userHighlights  = [];
   var _colorsEnabled   = true;
@@ -289,18 +302,105 @@ function _showToast(msg, duration) {
       caseSensitive: _caseSensitive,
       invertFilter: _invertFilter,
       selectedSource: _selectedSource,
-      levelFilters: _levelFilters
+      levelFilters: _levelFilters,
+      timeFrom: _timeFrom,
+      timeTo: _timeTo
     };
   }
 
-  function _lineIsVisible(text, source) {
-    return FrontailFilters.isVisible(text, source, _filterState());
+  function _lineIsVisible(text, source, ts) {
+    return FrontailFilters.isVisible(text, source, _filterState(), ts);
+  }
+
+  function _rowTs(el) {
+    var v = el.getAttribute('data-ts');
+    return v === null || v === '' ? null : Number(v);
+  }
+
+  function _resetEntryState() {
+    _groups = {};
+    _groupSeq = 0;
+    _lastEntry = {};
+    _lastTs = {};
+  }
+
+  function _groupVisible(g) {
+    return FrontailFilters.isGroupVisible(g.raw, g.source, _filterState(), g.ts, g.hit);
+  }
+
+  // Rows that were trimmed out of the document keep their stale element in a
+  // group; they are already counted, so only live rows move the counter.
+  function _setRowVisible(el, visible) {
+    var was = !el.classList.contains('filtered-out');
+    if (was === visible) return;
+    el.classList.toggle('filtered-out', !visible);
+    if (!el.hasAttribute('data-detached')) _visibleLines += visible ? 1 : -1;
+  }
+
+  function _applyGroupVisibility(g) {
+    var visible = _groupVisible(g);
+    g.visible = visible;
+    for (var i = 0; i < g.els.length; i++) _setRowVisible(g.els[i], visible);
+  }
+
+  // The filter changed: every group re-reads its lines against the new text.
+  function _refilterGroups() {
+    var state = _filterState();
+    for (var id in _groups) {
+      var g = _groups[id];
+      var hit = false;
+      if (state.filterValue) {
+        for (var i = 0; i < g.els.length && !hit; i++) {
+          hit = FrontailFilters.textHit(g.els[i].getAttribute('data-raw') || '', state);
+        }
+      }
+      g.hit = hit;
+      g.visible = _groupVisible(g);
+    }
+  }
+
+  function _foldLabel(g) {
+    return g.open ? _t('ui.fold.hide') : _t('ui.fold.show', { n: g.count });
+  }
+
+  function _toggleGroup(g) {
+    g.open = !g.open;
+    for (var i = 0; i < g.els.length; i++) g.els[i].classList.toggle('group-open', g.open);
+    if (g.toggle) {
+      g.toggle.textContent = _foldLabel(g);
+      g.toggle.setAttribute('aria-expanded', g.open ? 'true' : 'false');
+    }
+    _schedulePaint();
+  }
+
+  // Joins a row to its group. The head carries the fold button; every other
+  // member is hidden by CSS while the group is closed.
+  function _attachGroup(g, el, isHead) {
+    el.setAttribute('data-gid', g.id);
+    if (g.open) el.classList.add('group-open');
+    g.els.push(el);
+    if (!isHead) {
+      el.classList.add('log-cont');
+      el.setAttribute('data-cont', '1');
+      return;
+    }
+    el.classList.add('fold-head');
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'fold-toggle';
+    b.setAttribute('aria-expanded', g.open ? 'true' : 'false');
+    b.textContent = _foldLabel(g);
+    b.addEventListener('click', function(e) { e.stopPropagation(); _toggleGroup(g); });
+    g.toggle = b;
+    el.appendChild(b);
   }
 
   function _filterElement(el) {
     var text = el.getAttribute('data-raw') || el.textContent;
     var source = el.getAttribute('data-source');
-    if (_lineIsVisible(text, source)) {
+    var gid = el.getAttribute('data-gid');
+    var g = gid ? _groups[gid] : null;
+    if (g ? g.visible : _lineIsVisible(text, source, _rowTs(el))) {
       el.classList.remove('filtered-out');
       return true;
     }
@@ -309,6 +409,7 @@ function _showToast(msg, duration) {
   }
 
   function _filterAllLogs() {
+    _refilterGroups();
     var children = _logContainer ? _logContainer.children : [];
     var visible  = 0;
     for (var i = 0; i < children.length; i++) {
@@ -351,6 +452,52 @@ function _showToast(msg, duration) {
     _saveSettings({ levelFilters: _levelFilters });
     _renderLevelChips();
     _filterAllLogs();
+  }
+
+  // ── Time range ──────────────────────────────────────────────────
+
+  var _elTimeChips, _elTimeFrom, _elTimeTo, _elTimeJump, _elTimeJumpBtn;
+
+  function _renderTimeUI() {
+    if (_elTimeChips) {
+      var chips = _elTimeChips.querySelectorAll('.time-chip');
+      for (var i = 0; i < chips.length; i++) {
+        var r = chips[i].getAttribute('data-range');
+        var on = r === 'clear'
+          ? !FrontailTime.hasRange(_filterState())
+          : Number(r) === _timeRelativeMin;
+        chips[i].classList.toggle('active', on);
+      }
+    }
+    if (_elTimeFrom) _elTimeFrom.value = _timeFrom === null ? '' : FrontailTime.toLocalInput(_timeFrom);
+    if (_elTimeTo) _elTimeTo.value = _timeTo === null ? '' : FrontailTime.toLocalInput(_timeTo);
+  }
+
+  function _setTimeRange(from, to, relativeMin) {
+    _timeFrom = from;
+    _timeTo = to;
+    _timeRelativeMin = relativeMin || 0;
+    _renderTimeUI();
+    _filterAllLogs();
+  }
+
+  // Scrolls to the first loaded, visible line at or after the given time.
+  function _jumpToTime(ms) {
+    if (!_logContainer || ms === null) return;
+    var rows = _logContainer.children;
+    for (var i = 0; i < rows.length; i++) {
+      var el = rows[i];
+      if (el.classList.contains('filtered-out') || el.hasAttribute('data-cont')) continue;
+      var ts = _rowTs(el);
+      if (ts !== null && ts >= ms) {
+        _isAtBottom = false;
+        el.scrollIntoView({ block: 'start' });
+        el.classList.add('selected');
+        _schedulePaint();
+        return;
+      }
+    }
+    _showToast(_t('ui.toast.timeJumpNone'));
   }
 
   // ── Saved filter presets ─────────────────────────────────────────
@@ -903,7 +1050,7 @@ function _showToast(msg, duration) {
   function _updateTopbarFilterIndicator() {
     if (!_elTopbarFilteredDot) return;
     var levelRestricted = !_levelFilters.error || !_levelFilters.warn || !_levelFilters.info || !_levelFilters.debug;
-    var active = !!_filterValue || levelRestricted;
+    var active = !!_filterValue || levelRestricted || FrontailTime.hasRange(_filterState());
     _elTopbarFilteredDot.classList.toggle('hidden', !active);
     _elTopbarFilteredDot.title = active ? 'A filter is active — showing a subset of lines' : '';
   }
@@ -1256,6 +1403,9 @@ function _showToast(msg, duration) {
     return {
       raw: el.getAttribute('data-raw') || '',
       source: el.getAttribute('data-source') || null,
+      gid: el.getAttribute('data-gid') || null,
+      cont: el.hasAttribute('data-cont'),
+      tsMs: _rowTs(el),
       level: level,
       visible: !el.classList.contains('filtered-out'),
       num: numEl ? numEl.textContent : '',
@@ -1268,6 +1418,7 @@ function _showToast(msg, duration) {
     div.className = 'log-line';
     div.setAttribute('data-raw', row.raw);
     if (row.source) div.setAttribute('data-source', row.source);
+    if (typeof row.tsMs === 'number') div.setAttribute('data-ts', row.tsMs);
     if (row.level) div.classList.add('level-' + row.level);
 
     var numEl = document.createElement('span');
@@ -1309,7 +1460,12 @@ function _showToast(msg, duration) {
 
     div.addEventListener('click', function() { this.classList.toggle('selected'); });
 
-    if (!row.visible) div.classList.add('filtered-out');
+    // A restored row follows its group, whose visibility is the fresher one.
+    var group = row.gid ? _groups[row.gid] : null;
+    var visible = group ? group.visible : row.visible;
+    if (!visible) div.classList.add('filtered-out');
+    // log() attaches a row it has just built; a restored one re-joins here.
+    if (group && !row.attached) _attachGroup(group, div, !row.cont);
     return div;
   }
 
@@ -1333,10 +1489,40 @@ function _showToast(msg, duration) {
 
   // Colours what a reader can actually see, plus a screen worth of margin, so a
   // five-thousand-line slice costs a hundred lines of work instead of five.
+  // Folded rows take no height, so the average row height below stops
+  // pointing at the rows on screen; with groups present the row under the top
+  // edge is looked up instead and its neighbours are painted.
+  function _paintFromPoint() {
+    if (typeof document.elementFromPoint !== 'function') return null;
+    var vp = _elLogViewport.getBoundingClientRect();
+    if (!(vp.height > 0)) return null;
+    var hit = document.elementFromPoint(vp.left + Math.min(40, vp.width / 2), vp.top + 6);
+    var row = hit && hit.closest ? hit.closest('.log-line') : null;
+    if (!row || row.parentNode !== _logContainer) return null;
+    var margin = Math.max(200, Math.ceil(vp.height / 2));
+    var painted = 0;
+    var seen = 0;
+    var cur = row;
+    for (var back = 0; cur.previousElementSibling && back < 40; back++) cur = cur.previousElementSibling;
+    while (cur && seen < 400) {
+      if (cur.offsetHeight > 0) {
+        if (cur.getBoundingClientRect().top > vp.bottom + margin) break;
+        seen++;
+        if (_paintLine(cur)) painted++;
+      }
+      cur = cur.nextElementSibling;
+    }
+    return painted;
+  }
+
   function _paintVisible() {
     if (!_logContainer || !_elLogViewport) return 0;
     var rows = _logContainer.children;
     if (!rows.length) return 0;
+    if (_groupSeq > 0) {
+      var pointed = _paintFromPoint();
+      if (pointed !== null) return pointed;
+    }
     // Rows have not necessarily been laid out yet, so their rectangles can all
     // read as zero. Positions come from the scroll offset and the average row
     // height instead: constant time, and correct for the ordinary case of rows
@@ -1371,6 +1557,7 @@ function _showToast(msg, duration) {
     _paintTimer = window.setTimeout(function () {
       _paintTimer = null;
       _paintScheduled = false;
+      if (typeof window.requestAnimationFrame !== 'function') return;
       window.requestAnimationFrame(function () {
         _paintVisible();
       });
@@ -1406,6 +1593,7 @@ function _showToast(msg, duration) {
     var keep = Math.min(ceiling, budget);
     while (_logContainer.children.length > keep) {
       var removed = _logContainer.children[0];
+      removed.setAttribute('data-detached', '1');
       _olderLines.push(_detachLine(removed));
       _logContainer.removeChild(removed);
       trimmed++;
@@ -1532,6 +1720,13 @@ function _showToast(msg, duration) {
       _elCaseSensitive = document.getElementById('caseSensitive');
       _elInvertFilter  = document.getElementById('invertFilter');
       _elLevelChips    = document.getElementById('levelChips');
+      _elTimeChips     = document.getElementById('timeChips');
+      _elTimeFrom      = document.getElementById('timeFrom');
+      _elTimeTo        = document.getElementById('timeTo');
+      _elTimeJump      = document.getElementById('timeJump');
+      _elTimeJumpBtn   = document.getElementById('timeJumpBtn');
+      var _elFoldMultiline = document.getElementById('foldMultiline');
+      if (_logContainer) _logContainer.classList.add('fold-on');
       _elSavedFilterName = document.getElementById('savedFilterName');
       _elSavedFilterSave = document.getElementById('savedFilterSave');
       _elSavedFilterList = document.getElementById('savedFilterList');
@@ -1648,6 +1843,39 @@ function _showToast(msg, duration) {
         });
       }
 
+      // Time range: presets slide from "now", the pickers set a fixed window
+      if (_elTimeChips) {
+        _elTimeChips.addEventListener('click', function(e) {
+          var chip = e.target.closest ? e.target.closest('.time-chip') : null;
+          if (!chip) return;
+          var r = chip.getAttribute('data-range');
+          if (r === 'clear') _setTimeRange(null, null, 0);
+          else _setTimeRange(Date.now() - Number(r) * 60000, null, Number(r));
+        });
+      }
+      function _onTimePicked() {
+        _setTimeRange(
+          FrontailTime.parseLocalInput(_elTimeFrom.value),
+          FrontailTime.parseLocalInput(_elTimeTo.value),
+          0
+        );
+      }
+      if (_elTimeFrom) _elTimeFrom.addEventListener('change', _onTimePicked);
+      if (_elTimeTo) _elTimeTo.addEventListener('change', _onTimePicked);
+      if (_elTimeJumpBtn && _elTimeJump) {
+        _elTimeJumpBtn.addEventListener('click', function() {
+          _jumpToTime(FrontailTime.parseLocalInput(_elTimeJump.value));
+        });
+      }
+      if (_elFoldMultiline) {
+        _elFoldMultiline.addEventListener('change', function() {
+          _foldMultiline = this.checked;
+          if (_logContainer) _logContainer.classList.toggle('fold-on', _foldMultiline);
+          _saveSettings({ foldMultiline: _foldMultiline });
+          _schedulePaint();
+        });
+      }
+
       // Saved filters
       if (_elSavedFilterSave) {
         _elSavedFilterSave.addEventListener('click', function() { _saveCurrentFilter(_elSavedFilterName.value); });
@@ -1691,7 +1919,7 @@ function _showToast(msg, duration) {
           if (!_logContainer) return;
           _logContainer.innerHTML = '';
           _olderLines.length = 0;
-          _totalLines = 0; _visibleLines = 0; _errorCount = 0; _warnCount = 0; _lineNumber = 0;
+          _totalLines = 0; _visibleLines = 0; _errorCount = 0; _warnCount = 0; _lineNumber = 0; _resetEntryState();
           _updateStats();
           _resetBipFired();
           if (_elEmptyState) _elEmptyState.classList.remove('hidden');
@@ -1889,7 +2117,7 @@ function _showToast(msg, duration) {
 
       function _clearLogView() {
         if (_logContainer) _logContainer.innerHTML = '';
-        _totalLines = 0; _visibleLines = 0; _errorCount = 0; _warnCount = 0; _lineNumber = 0;
+        _totalLines = 0; _visibleLines = 0; _errorCount = 0; _warnCount = 0; _lineNumber = 0; _resetEntryState();
         if (_updateStats) _updateStats();
       }
       // Killing the running read and clearing the pane keeps two backfills
@@ -2312,7 +2540,7 @@ function _showToast(msg, duration) {
           } else {
             // Clear existing log and stream from start
             if (_logContainer) _logContainer.innerHTML = '';
-            _totalLines = 0; _visibleLines = 0; _errorCount = 0; _warnCount = 0; _lineNumber = 0;
+            _totalLines = 0; _visibleLines = 0; _errorCount = 0; _warnCount = 0; _lineNumber = 0; _resetEntryState();
             _updateStats();
             _showToast(_t('ui.toast.streamingStart'));
           }
@@ -2430,6 +2658,12 @@ function _showToast(msg, duration) {
         });
       }
       _renderLevelChips();
+      if (_saved.foldMultiline === false) {
+        _foldMultiline = false;
+        if (_logContainer) _logContainer.classList.remove('fold-on');
+        if (_elFoldMultiline) _elFoldMultiline.checked = false;
+      }
+      _renderTimeUI();
 
       // Restore saved filter presets
       if (_saved.savedFilters && Array.isArray(_saved.savedFilters)) {
@@ -2483,16 +2717,60 @@ function _showToast(msg, duration) {
 
       var wasAtBottom = _isAtBottom;
       var level = _detectLevel(data);
-      var visible = _lineIsVisible(data, source);
+
+      // Entry tracking: is this line the continuation of the previous entry of
+      // the same source (a stack frame, a "Caused by:")? Per source, because
+      // sources interleave in the "All" view.
+      var skey = source || '';
+      var prev = replace ? null : _lastEntry[skey];
+      var isCont = !!prev && FrontailMultiline.isContinuation(data, prev.hasCont);
+      var tsMs = isCont ? prev.ts : FrontailTime.parseTimestamp(data);
+      if (tsMs === null || tsMs === undefined) tsMs = _lastTs[skey] === undefined ? null : _lastTs[skey];
+      else if (!isCont) _lastTs[skey] = tsMs;
+
+      var group = null;
+      if (isCont) {
+        if (!prev.gid) {
+          var gid = ++_groupSeq;
+          delete _groups[gid - GROUP_LIMIT];
+          group = _groups[gid] = {
+            id: gid, raw: prev.raw, source: source, ts: prev.ts, count: 0, els: [],
+            hit: FrontailFilters.textHit(prev.raw, _filterState()),
+            visible: !prev.el.classList.contains('filtered-out'),
+            open: false, toggle: null
+          };
+          prev.gid = gid;
+          _attachGroup(group, prev.el, true);
+        } else {
+          group = _groups[prev.gid] || null;
+        }
+        prev.hasCont = true;
+      }
+      var visible;
+      if (group) {
+        group.count++;
+        if (group.toggle) group.toggle.textContent = _foldLabel(group);
+        if (!group.hit && FrontailFilters.textHit(data, _filterState())) group.hit = true;
+        if (_groupVisible(group) !== group.visible) _applyGroupVisibility(group);
+        visible = group.visible;
+      } else {
+        visible = _lineIsVisible(data, source, tsMs);
+      }
 
       var div = _buildLineNode({
         raw: data,
         source: source,
         level: level,
         visible: visible,
+        tsMs: tsMs,
+        attached: true,
         num: ++_lineNumber,
         ts: _formatTimestamp()
       }, _renderBulk);
+      if (group) _attachGroup(group, div, false);
+      if (!isCont && !replace) {
+        _lastEntry[skey] = { raw: data, ts: tsMs, gid: 0, hasCont: false, el: div };
+      }
 
       // Bip check — only for live incoming lines, not replayed from start
       if (!replace) _checkBip(data);

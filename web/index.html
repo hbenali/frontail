@@ -83,6 +83,7 @@
             <label class="toggle-item"><input type="checkbox" id="regexMode" class="chip-check"><span class="chip">Regex</span></label>
             <label class="toggle-item"><input type="checkbox" id="caseSensitive" class="chip-check"><span class="chip">Case</span></label>
             <label class="toggle-item"><input type="checkbox" id="invertFilter" class="chip-check"><span class="chip">Invert</span></label>
+            <label class="toggle-item"><input type="checkbox" id="foldMultiline" class="chip-check" checked><span class="chip" data-i18n="ui.fold.chip">Fold traces</span></label>
           </div>
           <div class="toggle-row level-chip-row" id="levelChips">
             <button type="button" class="level-chip level-chip-all active" data-level="all" data-i18n="ui.filter.all">All</button>
@@ -90,6 +91,22 @@
             <button type="button" class="level-chip active" data-level="warn">Warn</button>
             <button type="button" class="level-chip active" data-level="info">Info</button>
             <button type="button" class="level-chip active" data-level="debug">Debug</button>
+          </div>
+          <div class="toggle-row level-chip-row" id="timeChips">
+            <span class="time-label" data-i18n="ui.time.label">Time</span>
+            <button type="button" class="level-chip time-chip" data-range="5">5m</button>
+            <button type="button" class="level-chip time-chip" data-range="15">15m</button>
+            <button type="button" class="level-chip time-chip" data-range="60">1h</button>
+            <button type="button" class="level-chip time-chip" data-range="360">6h</button>
+            <button type="button" class="level-chip time-chip" data-range="1440">24h</button>
+            <button type="button" class="level-chip time-chip active" data-range="clear" data-i18n="ui.time.any">Any</button>
+          </div>
+          <div class="time-pickers">
+            <label><span data-i18n="ui.time.from">From</span><input type="datetime-local" class="text-input" id="timeFrom" step="60"></label>
+            <label><span data-i18n="ui.time.to">To</span><input type="datetime-local" class="text-input" id="timeTo" step="60"></label>
+            <label><span data-i18n="ui.time.jump">Go to</span>
+              <span class="time-jump-row"><input type="datetime-local" class="text-input" id="timeJump" step="60"><button type="button" class="add-btn" id="timeJumpBtn" data-i18n-aria="ui.time.jumpAria" aria-label="Scroll to this time"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2 6h8M7 3l3 3-3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button></span>
+            </label>
           </div>
         </div>
 
@@ -354,6 +371,8 @@
   <script src="__PATH__/settings.js"></script>
   <script src="__PATH__/i18n.js"></script>
   <script src="__PATH__/formats.js"></script>
+  <script src="__PATH__/timefilter.js"></script>
+  <script src="__PATH__/multiline.js"></script>
   <script src="__PATH__/filters.js"></script>
   <script src="__PATH__/highlight.js"></script>
   <script src="__PATH__/app.js"></script>

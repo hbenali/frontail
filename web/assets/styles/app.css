@@ -1792,3 +1792,37 @@ body {
   color: var(--accent);
   background: var(--accent-glow);
 }
+
+
+/* ── Multi-line entries (stack traces) ────────────────────────── */
+.fold-on .log-line.log-cont:not(.group-open) { display: none }
+.log-line.log-cont { border-left-color: var(--border-strong) }
+.fold-toggle {
+  flex: none;
+  align-self: flex-start;
+  margin: 2px 0 0 10px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--bg-raised);
+  color: var(--text-muted);
+  font-size: 10.5px;
+  line-height: 16px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.fold-toggle:hover { color: var(--text-primary) }
+.fold-on .log-line.fold-head:not(.group-open) .fold-toggle::before { content: '\25B8  ' }
+.fold-on .log-line.fold-head.group-open .fold-toggle::before { content: '\25BE  ' }
+.log-line.fold-head .fold-toggle { display: none }
+.fold-on .log-line.fold-head .fold-toggle { display: inline-block }
+
+/* ── Time range ───────────────────────────────────────────────── */
+.time-label { font-size: 11px; color: var(--text-muted); align-self: center; margin-right: 2px }
+.time-chip { opacity: 0.7 }
+.time-chip.active { opacity: 1; border-color: var(--accent); color: var(--accent) }
+.time-pickers { display: grid; gap: 6px; margin-top: 8px }
+.time-pickers label { display: grid; gap: 3px; font-size: 11px; color: var(--text-muted) }
+.time-pickers .text-input { width: 100%; font-size: 12px; padding: 4px 6px }
+.time-jump-row { display: flex; gap: 6px }
+.time-jump-row .text-input { flex: 1; min-width: 0 }

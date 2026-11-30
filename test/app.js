@@ -48,7 +48,7 @@ describe('browser application', () => {
       '<div class="log"></div><button type="button" id="pauseBtn"></button>' +
       '<input type="test" id="filter"/></body>';
     const ansiup = fs.readFileSync('./web/assets/ansi_up.js', 'utf-8');
-    const scripts = ['util', 'settings', 'i18n', 'formats', 'filters', 'highlight'].map((name) =>
+    const scripts = ['util', 'settings', 'i18n', 'formats', 'timefilter', 'multiline', 'filters', 'highlight'].map((name) =>
       fs.readFileSync(`./web/assets/${name}.js`, 'utf-8')
     );
     const src = fs.readFileSync('./web/assets/app.js', 'utf-8');
@@ -305,6 +305,81 @@ describe('browser application', () => {
       window.document
         .querySelector('.line-content p')
         .innerHTML.should.not.containEql('log-fc-jkey');
+    });
+  });
+
+  describe('multi-line entries', () => {
+    const trace = [
+      '2026-01-01 10:00:00 ERROR boom',
+      '\tat com.example.Foo.bar(Foo.java:1)',
+      '\tat com.example.Foo.baz(Foo.java:2)',
+      '2026-01-01 10:00:01 INFO next',
+    ];
+    const rows = () => Array.from(window.document.querySelectorAll('.log-line'));
+    const clearFilter = () =>
+      window.document
+        .querySelector('#filter')
+        .dispatchEvent(new window.KeyboardEvent('keyup', { keyCode: 27 }));
+
+    it('groups stack frames under the line that started them', () => {
+      clearFilter();
+      trace.forEach((line) => io.emit('line', line));
+
+      const [head, frame1, frame2, next] = rows();
+      head.classList.contains('fold-head').should.be.true();
+      head.querySelector('.fold-toggle').textContent.should.equal('2 more lines');
+      frame1.classList.contains('log-cont').should.be.true();
+      frame2.classList.contains('log-cont').should.be.true();
+      next.classList.contains('log-cont').should.be.false();
+      next.classList.contains('fold-head').should.be.false();
+      head.getAttribute('data-ts').should.match(/^\d+$/);
+      frame1.getAttribute('data-ts').should.equal(head.getAttribute('data-ts'));
+    });
+
+    it('opens and closes a group from its toggle without selecting the row', () => {
+      clearFilter();
+      trace.forEach((line) => io.emit('line', line));
+      const [head, frame1] = rows();
+
+      head.querySelector('.fold-toggle').click();
+      frame1.classList.contains('group-open').should.be.true();
+      head.querySelector('.fold-toggle').textContent.should.equal('fold');
+      head.classList.contains('selected').should.be.false();
+
+      head.querySelector('.fold-toggle').click();
+      frame1.classList.contains('group-open').should.be.false();
+    });
+
+    it('keeps a trace whole when only one of its lines matches the filter', () => {
+      // the URL filter is "line": only the second frame contains it
+      ['ERROR boom', '\tat a.B(B.java:1)', '\tat the line that matches', 'unrelated head', '\tat nothing'].forEach(
+        (line) => io.emit('line', line)
+      );
+
+      const hidden = rows().map((el) => el.classList.contains('filtered-out'));
+      hidden.should.eql([false, false, false, true, true]);
+    });
+
+    it('hides a whole trace when an inverted filter matches one of its lines', () => {
+      clearFilter();
+      ['ERROR boom', '\tat the line that matches', 'INFO ok'].forEach((line) => io.emit('line', line));
+      const input = window.document.querySelector('#filter');
+      input.value = 'matches';
+      input.dispatchEvent(new window.KeyboardEvent('keyup', { keyCode: 65 }));
+
+      rows().map((el) => el.classList.contains('filtered-out')).should.eql([false, false, true]);
+    });
+
+    it('keeps sources apart when their lines interleave', () => {
+      clearFilter();
+      io.emit('line', { t: 'ERROR a', s: 'a.log' });
+      io.emit('line', { t: 'ERROR b', s: 'b.log' });
+      io.emit('line', { t: '\tat only.A(A.java:1)', s: 'a.log' });
+
+      const [a, b, frame] = rows();
+      a.classList.contains('fold-head').should.be.true();
+      b.classList.contains('fold-head').should.be.false();
+      frame.getAttribute('data-gid').should.equal(a.getAttribute('data-gid'));
     });
   });
 });
