@@ -80,6 +80,9 @@ docker run -d -p 9001:9001 -v /var/log:/log hbenali/frontail /log/syslog
 - **Sanitized download** — when ANSI colours are detected, an extra "Sanitized" download strips the colour codes before saving
 - **Level quick-filter chips** — toggle Error / Warn / Info / Debug on or off with one click; combines with the text filter
 - **Saved filter presets** — save the current filter (text + regex/case/invert) under a name, then reapply or delete it later
+- **Stack-trace folding** — Java/Kotlin, Python, Go and Node traces (indented frames, `Caused by:`, `... N more`, tracebacks) collapse under the log line that started them behind a `N more lines` button. The group is filtered as one entry: source, level and time follow its first line, the text filter matches any of its lines (inverted: hides it when any line matches). Toggle with the **Fold traces** chip
+- **Time-range filter** — `5m / 15m / 1h / 6h / 24h` presets or exact *From* / *To* pickers, plus **Go to** to scroll to a time. Timestamps are read from ISO 8601, apache/nginx, Tomcat and syslog lines; undated lines inherit the previous line's time. Applies to the lines loaded in the browser (use *Start X* to load more history)
+- **Server-side redaction** — `--redact <regex>` (repeatable, `/pattern/flags` allowed) and `--redact-defaults` (URL credentials, Bearer/Basic tokens, JWTs, AWS key ids, `password=`/`token=` values, emails, Luhn-valid card numbers) mask secrets before a line leaves the process: live stream, history reads and downloads alike
 - **Download the currently visible lines** — export exactly what's on screen (after filters, level chips, and source selection) as a `.txt` file, entirely client-side
 - **Richer topbar title** — shows a file/container icon, the basename (full path on hover), a source count when viewing "All", and a small dot whenever a filter is narrowing what you see
 - **Update-available banner** — if the server gets redeployed while a tab is open, the socket reconnects to the new process and a "new version deployed, refresh" banner appears instead of silently showing stale UI
@@ -145,6 +148,8 @@ Options:
   --ssh <target>                follow a remote file over ssh: [user@]host:/absolute/path (repeatable)
   --allowed-origin <origin>     extra browser origin allowed to open the socket (repeatable); same-host origins always are
   --trusted-proxy               read the client address from X-Forwarded-For (trusted reverse proxy only)
+  --redact <regex>              mask matches as [REDACTED] in everything sent to browsers and downloads (repeatable)
+  --redact-defaults             mask common secrets (tokens, passwords, emails, card numbers, ...) server-side
   --metrics                     expose Prometheus metrics at <url-path>/metrics
   --config <path>               JSON config file (option names + optional "files" array); CLI flags win
   --disable-usage-stats         deprecated, no-op (usage statistics were removed)

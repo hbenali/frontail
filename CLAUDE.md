@@ -25,6 +25,7 @@ Run `npm test`, `npm run lint` and `npm run typecheck` before committing; CI (`.
 - `lib/downloads.js`: `/file-info` and `/download` handlers (files, containers, journal/ssh, sanitize).
 - `lib/options_parser.js`: commander. Exports `(argv) => options object` (plus `args`), a fresh `Command` per call. Also loads `--config` JSON (CLI flags win; unknown keys throw).
 - `lib/metrics.js`: tiny Prometheus text registry behind `--metrics` (`/metrics`, mounted after auth in `connect_builder.js`).
+- `lib/redact.js`: `createRedactor(options)` for `--redact` / `--redact-defaults`; the returned function (or null) is applied in `tail.js` (live lines, buffer, `readFromStart`), `log_socket.js` (direct whole-file reads) and `downloads.js`. Any new path that sends log text to a client must go through it.
 - `lib/origin.js`: Origin check for socket.io handshakes (CSWSH guard); `--allowed-origin` extends it.
 - `lib/credentials.js`: Basic Auth credentials from flags > `--password-file` > `FRONTAIL_USER`/`FRONTAIL_PASSWORD`.
 - `lib/connect_builder.js`: connect middleware (health, security headers, auth, session, static, index, downloads).
@@ -32,7 +33,7 @@ Run `npm test`, `npm run lint` and `npm run typecheck` before committing; CI (`.
 - `lib/tail.js`: spawns `tail -F` / container log commands, keeps a line buffer. `lib/daemonize.js`: `-d` mode.
 - `lib/untildify.js`, `lib/command_exists.js`: tiny in-repo replacements for ESM-only/abandoned packages.
 - `web/assets/app.js`: the browser UI wiring (DOM, events, socket). No build step: plain scripts loaded in order from `web/index.html` (`util`, `settings`, `formats`, `filters`, `highlight`, `app`, `init`), so every new browser file needs a line there, in the jsdom loader in `test/app.js`, and is covered by the `web/assets/*.js` glob in `eslint.config.js`.
-- Browser modules are **DOM-free UMD files** (`window.FrontailX` in the browser, `require()` in Node) with tests in `test/formats.js` and `test/ui_modules.js`: `util.js` (helpers), `settings.js` (localStorage, injectable store), `formats.js` (log-format detection/colorizing), `filters.js` (text/source/level visibility, memoized regex), `highlight.js` (keyword and preset highlighting). Put new pure logic there, not in `app.js`.
+- Browser modules are **DOM-free UMD files** (`window.FrontailX` in the browser, `require()` in Node) with tests in `test/formats.js` and `test/ui_modules.js`: `util.js` (helpers), `settings.js` (localStorage, injectable store), `formats.js` (log-format detection/colorizing), `filters.js` (text/source/level visibility, memoized regex), `highlight.js` (keyword and preset highlighting), `multiline.js` (stack-trace continuation detection), `timefilter.js` (timestamp parsing, time-range check). Folded entries are *groups* in `app.js` (`_groups`, `data-gid`/`data-cont`): the head's source/level/time and any line's text decide visibility for the whole group (`Filters.isGroupVisible`). Put new pure logic there, not in `app.js`.
 - `preset/`: highlight and colorizing presets. `demo/`: public-demo log generator.
 
 ## Conventions and gotchas
