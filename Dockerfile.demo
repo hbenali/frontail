@@ -6,7 +6,7 @@
 # was observed reusing a stale resolution of :latest across builds, silently
 # serving an old release. Bump both the tag and digest here on every release
 # (`docker buildx imagetools inspect hbenali/frontail:<tag>` to get the digest).
-FROM hbenali/frontail:2.38@sha256:f5da46d39bc8979150ae51bcf1cb522f1193fd82697e5e21e211c72635afbe55
+FROM hbenali/frontail:2.39@sha256:ecca325892d9242319ec7c7e649ef246b8627f9596e44f4f1a7aad7670866862
 
 LABEL org.opencontainers.image.title="frontail-demo" \
       org.opencontainers.image.description="Public frontail demo with fake, continuously-generated logs"
