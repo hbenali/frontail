@@ -1,5 +1,5 @@
 # ── Stage 1: build ───────────────────────────────────────────────────────────
-FROM node:24-alpine@sha256:ebfe2f90462722a7a4de65e91990e97fe0d401c70e0e762c5b53302f905ec1c1 AS builder
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS builder
 
 WORKDIR /build
 
@@ -10,7 +10,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts
 
 # ── Stage 2: runtime ─────────────────────────────────────────────────────────
-FROM node:24-alpine@sha256:ebfe2f90462722a7a4de65e91990e97fe0d401c70e0e762c5b53302f905ec1c1 AS runtime
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS runtime
 
 # Passed at build time via --build-arg; see README's "Docker" section
 ARG FRONTAIL_VERSION=0.0.0-dev
@@ -28,21 +28,21 @@ LABEL org.opencontainers.image.title="frontail" \
 
 # Install docker CLI (lightweight, no daemon) for container log streaming.
 # su-exec is Alpine's minimal gosu equivalent, used for privilege drop after
-# docker socket group setup. docker-cli is pulled from Alpine edge: the
-# pinned stable release (3.24) only ships 29.5.3-r0, which carries several
-# fixed-upstream CVEs; edge already has 29.7.2-r0. Everything else stays on
-# the pinned stable base.
+# docker socket group setup. docker-cli is pulled from Alpine edge, because the
+# pinned stable release has lagged behind fixed-upstream CVEs before. Everything
+# listed here (musl and busybox included) comes from edge whenever it is newer.
 # coreutils replaces BusyBox's tail: BusyBox's `tail -F` never detects a
 # file truncated in place (e.g. logrotate's copytruncate) and keeps reading
 # from its stale byte offset, silently corrupting/stalling output — GNU
 # tail correctly detects the shrink and reopens from the start.
 # zlib is listed explicitly with --upgrade so the image gets the newest
 # patched build (CVE-2026-85091 is fixed in 1.3.2-r1; the base ships -r0).
-# musl-utils likewise (CVE-2026-107891 is fixed in 1.2.6-r3; the base ships -r2).
+# musl-utils likewise (CVE-2026-107891 is fixed in 1.2.6-r3), and musl plus the
+# busybox packages so base-image lag never ships an already-fixed build.
 RUN apk add --no-cache --upgrade \
       --repository=https://dl-cdn.alpinelinux.org/alpine/edge/community \
       --repository=https://dl-cdn.alpinelinux.org/alpine/edge/main \
-      ca-certificates coreutils curl docker-cli musl-utils su-exec zlib
+      busybox busybox-binsh ca-certificates coreutils curl docker-cli musl musl-utils ssl_client su-exec zlib
 
 # The base image bundles npm/corepack/yarn for building; this runtime image
 # only ever runs index.js directly, so drop them (also removes their

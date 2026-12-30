@@ -19,7 +19,7 @@ npm run typecheck     # tsc over lib/ and index.js (JSDoc types)
 node bin/frontail -p 9001 some.log
 ```
 
-All three checks must pass; CI runs them on Node 22 and 24. The architecture, conventions and the gotchas that have bitten us are in [CLAUDE.md](CLAUDE.md) and the wiki's [Contributing page](https://github.com/hbenali/frontail/wiki/Contributing).
+All three checks must pass; CI runs them on Node 22, 24 and 26. The architecture, conventions and the gotchas that have bitten us are in [CLAUDE.md](CLAUDE.md) and the wiki's [Contributing page](https://github.com/hbenali/frontail/wiki/Contributing).
 
 ## Making a change
 

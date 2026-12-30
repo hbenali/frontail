@@ -11,7 +11,7 @@ npm run typecheck  # tsc over lib/ and index.js (JSDoc types)
 node bin/frontail -p 9001 some.log
 ```
 
-Requires Node 22.12+. Run `npm test`, `npm run lint` and `npm run typecheck` before opening a pull request; CI runs them on Node 22 and 24.
+Requires Node 22.12+. Run `npm test`, `npm run lint` and `npm run typecheck` before opening a pull request; CI runs them on Node 22, 24 and 26.
 
 ## Architecture in one minute
 

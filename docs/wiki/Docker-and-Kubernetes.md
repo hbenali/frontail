@@ -9,7 +9,7 @@ docker pull hbenali/frontail:latest
 docker pull ghcr.io/hbenali/frontail:latest
 ```
 
-The image is a multi-stage build on Node 24 LTS / Alpine, runs as a non-root `frontail` user, and includes `docker-cli` for container streaming.
+The image is a multi-stage build on Node 26 LTS / Alpine, runs as a non-root `frontail` user, and includes `docker-cli` for container streaming.
 
 ## Running
 

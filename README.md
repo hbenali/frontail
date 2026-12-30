@@ -56,7 +56,7 @@ docker run -d -p 9001:9001 -v /var/log:/log hbenali/frontail /log/syslog
 | **Timestamps** | Per-line `HH:MM:SS.ms` toggle |
 | **Mobile** | Full-screen sidebar sheet, no horizontal scroll, word-wrap forced, safe-area aware |
 | **Keyboard** | `Ctrl/Cmd+K` focus filter · `Space` pause · `Shift+G` jump to bottom · `Esc` clear |
-| **Docker** | Multi-stage build, Node 24 LTS on Alpine, non-root user, hardened against known CVEs |
+| **Docker** | Multi-stage build, Node 26 LTS on Alpine, non-root user, hardened against known CVEs |
 
 ---
 

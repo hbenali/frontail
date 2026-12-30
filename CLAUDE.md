@@ -14,7 +14,7 @@ npm run pkg     # standalone binaries via @yao-pkg/pkg into dist/
 node bin/frontail -p 9001 some.log   # run locally
 ```
 
-Run `npm test`, `npm run lint` and `npm run typecheck` before committing; CI (`.github/workflows/push.yml`) runs them on Node 22 and 24.
+Run `npm test`, `npm run lint` and `npm run typecheck` before committing; CI (`.github/workflows/push.yml`) runs them on Node 22, 24 and 26.
 
 ## Layout
 
